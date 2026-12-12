@@ -1,0 +1,271 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="작업표">
+<meta name="theme-color" content="#15263e">
+<title>우리 조 작업표</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f9;color:#17263b;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+header{background:#15263e;color:white;padding:25px 20px}
+header h1{margin:0;font-size:24px}
+header p{margin:8px 0 0;color:#b9c9de;font-size:13px}
+main{max-width:750px;margin:auto;padding:16px 16px 100px}
+.card{background:white;border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:0 2px 8px #00000008}
+h2{font-size:17px;margin:0 0 16px}
+button,input,select{font:inherit;border:1px solid #dce3ec;border-radius:10px;padding:11px;min-height:44px}
+button{cursor:pointer;background:#edf2f7;color:#15263e;font-weight:600}
+.primary{background:#2563eb;color:white;border:0;width:100%}
+input,select{background:white;max-width:100%}
+.line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 0;border-bottom:1px solid #edf0f4}
+.line:last-child{border-bottom:0}
+.line input,.line select{width:50%}
+.datebar{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.datebar input{min-width:0;width:100%}
+.shift{background:#15263e;color:white;border-radius:14px;padding:20px;margin-top:14px}
+.shift strong{font-size:25px;display:block;margin:8px 0}
+small,.muted{color:#64748b;font-size:13px}
+.shift small{color:#c5d2e5}
+.badge{background:#e8f2ff;color:#1d4ed8;padding:5px 9px;border-radius:8px;font-size:12px}
+.warn{color:#b45309;background:#fff7ed;border-radius:10px;padding:12px;margin-top:10px}
+.job{display:flex;align-items:center;gap:10px}
+.num{background:#eef2f7;border-radius:9px;padding:9px;font-size:13px;color:#64748b}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:white;border-top:1px solid #dde3eb;padding:8px 4px calc(8px + env(safe-area-inset-bottom));z-index:10}
+nav button{flex:1;border:0;background:white;font-size:13px;color:#64748b}
+nav button.active{color:#2563eb;background:#eff6ff}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+.cal button{padding:5px;min-width:0;height:58px;font-size:14px}
+.cal small{display:block;font-size:10px}
+.cal .extra{background:#dbeafe;color:#1d4ed8}
+.cal .holiday{background:#fee2e2;color:#b91c1c}
+.cal .chosen{outline:2px solid #2563eb}
+.cal .off{color:#94a3b8}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+label{font-size:14px}
+.full{width:100%;margin:6px 0}
+</style>
+</head>
+<body>
+<header>
+<h1>우리 조 작업표</h1>
+<p>공정 순환 · 교대근무 · 특근 관리</p>
+</header>
+<main id="app"></main>
+<nav>
+<button onclick="show('home')" id="home">오늘 작업</button>
+<button onclick="show('calendar')" id="calendar">근무 달력</button>
+<button onclick="show('leave')" id="leave">연차 관리</button>
+<button onclick="show('settings')" id="settings">설정</button>
+</nav>
+<script>
+const jobs=[
+"LH 코킹","RH 코킹","에어컨파이프 체결",
+"배터리 토크 체크","어스 체결 및 토크","브라켓 체결"
+];
+const $=id=>document.getElementById(id);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({
+"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+}[c]));
+function key(d){
+return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function date(k){return new Date(k+"T12:00:00")}
+function add(k,n){let d=date(k);d.setDate(d.getDate()+n);return key(d)}
+function monday(k){return add(k,-((date(k).getDay()+6)%7))}
+function mod(n,m){return ((n%m)+m)%m}
+const today=key(new Date());
+let state={
+names:["작업자 1","작업자 2","작업자 3","작업자 4","작업자 5","작업자 6","조장","릴리프"],
+base:today,
+shift:"주간",
+rounds:4,
+extra:{},
+leaves:{},
+advanceExtra:true
+};
+try{
+const saved=JSON.parse(localStorage.getItem("rotation-v1"));
+if(saved)state={...state,...saved};
+}catch(e){}
+let selected=today;
+let tab="home";
+let month=today.slice(0,7);
+function save(){
+try{localStorage.setItem("rotation-v1",JSON.stringify(state))}
+catch(e){alert("기기 저장에 실패했습니다. 브라우저 저장 설정을 확인하세요.")}
+}
+function working(k){
+if(state.extra[k]==="특근")return true;
+if(state.extra[k]==="휴무")return false;
+return date(k).getDay()!==0&&date(k).getDay()!==6;
+}
+function advances(k){
+return working(k)&&(state.extra[k]!=="특근"||state.advanceExtra);
+}
+function offset(k){
+let a=state.base,n=0;
+if(k>=a){
+while(a<k){if(advances(a))n++;a=add(a,1)}
+}else{
+while(a>k){a=add(a,-1);if(advances(a))n--}
+}
+return n;
+}
+function shift(k){
+let w=Math.round((date(monday(k))-date(monday(state.base)))/604800000);
+return mod(w,2)===0?state.shift:(state.shift==="주간"?"야간":"주간");
+}
+function changeDate(n){selected=add(selected,n);render()}
+function setDate(v){if(v){selected=v;render()}}
+function show(t){tab=t;render()}
+function dateBar(){
+return `<div class="datebar">
+<button onclick="changeDate(-1)">〈</button>
+<input type="date" value="${selected}" onchange="setDate(this.value)">
+<button onclick="changeDate(1)">〉</button>
+</div>
+<button class="full" onclick="setDate(today)">오늘로 이동</button>`;
+}
+function home(){
+let s=shift(selected);
+let leave=state.leaves[selected]||[];
+let off=offset(selected);
+let absent=leave.filter(i=>i<6);
+let leaderOff=leave.includes(6);
+let reliefOff=leave.includes(7);
+let substitute=absent.length===1&&!reliefOff;
+let html=`<div class="card">${dateBar()}
+<div class="shift">
+<small>${selected} · ${["일","월","화","수","목","금","토"][date(selected).getDay()]}요일</small>
+<strong>${working(selected)?s+" 근무":"휴무일"}</strong>
+${working(selected)?(s==="주간"?"07:00 ~ 15:45":"15:45 ~ 다음 날 00:30"):"작업 순번 유지"}
+<p><small>${state.extra[selected]||"일반 일정"}</small></p>
+</div></div>`;
+if(!working(selected))return html;
+html+=`<div class="card"><h2>공정별 작업자</h2>
+<p class="muted">전체 8명 · 출근 ${8-leave.length}명 · 연차 ${leave.length}명</p>`;
+jobs.forEach((job,i)=>{
+let w=mod(i-off,6);
+let name=esc(state.names[w]);
+let info=leave.includes(w)?
+(substitute?`<strong>${esc(state.names[7])}</strong><br><small>${name} 연차 대체</small>`:
+`<span style="color:#b91c1c">미배정</span><br><small>${name} 연차</small>`):
+`<strong>${name}</strong>`;
+html+=`<div class="line"><div class="job"><span class="num">${i+1}</span>${job}</div><div style="text-align:right">${info}</div></div>`;
+});
+if(absent.length>1||(absent.length&&reliefOff)){
+html+=`<div class="warn">대체 인원이 부족합니다. 별도 작업 배정이 필요합니다.</div>`;
+}
+html+=`</div><div class="card"><h2>라운드별 휴식</h2>`;
+for(let r=1;r<=state.rounds;r++){
+let rest;
+if(absent.length>1||(absent.length&&reliefOff))rest="수동 확인 필요";
+else if(substitute)rest=leaderOff?"휴식 인원 없음":state.names[6];
+else if(leaderOff&&reliefOff)rest="휴식 인원 없음";
+else if(leaderOff||reliefOff)rest="수동 확인 필요";
+else rest=state.names[r%2===1?6:7];
+html+=`<div class="line"><span>${r} 라운드</span><strong>${esc(rest)}</strong></div>`;
+}
+html+=`</div>`;
+return html;
+}
+function moveMonth(n){
+let d=date(month+"-01");d.setMonth(d.getMonth()+n);
+month=key(d).slice(0,7);render();
+}
+function pick(k){selected=k;render()}
+function dayType(v){
+if(v==="기본")delete state.extra[selected];
+else state.extra[selected]=v;
+save();render();
+}
+function calendar(){
+let first=date(month+"-01");
+let days=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+let html=`<div class="card"><div class="row">
+<button onclick="moveMonth(-1)">〈</button>
+<h2 style="margin:0">${month.replace("-","년 ")}월</h2>
+<button onclick="moveMonth(1)">〉</button></div>
+<div class="cal" style="margin-top:20px">`;
+["일","월","화","수","목","금","토"].forEach(d=>html+=`<small>${d}</small>`);
+for(let i=0;i<first.getDay();i++)html+="<span></span>";
+for(let i=1;i<=days;i++){
+let k=month+"-"+String(i).padStart(2,"0");
+let type=state.extra[k];
+let cls=type==="특근"?"extra":type==="휴무"?"holiday":working(k)?"":"off";
+html+=`<button class="${cls} ${k===selected?"chosen":""}" onclick="pick('${k}')">${i}<small>${type||(working(k)?shift(k):"휴무")}</small></button>`;
+}
+return html+`</div></div>
+<div class="card"><h2>${selected} 일정 설정</h2>
+<div class="row">
+<button onclick="dayType('기본')">기본</button>
+<button onclick="dayType('특근')">특근 등록</button>
+<button onclick="dayType('휴무')">휴무 등록</button>
+</div>
+<p class="muted">현재: ${state.extra[selected]||(working(selected)?"정상 근무":"휴무")}</p>
+<button class="primary" onclick="show('home')">이 날짜 작업표 보기</button></div>`;
+}
+function toggleLeave(i,on){
+let a=state.leaves[selected]||[];
+a=a.filter(v=>v!==i);
+if(on)a.push(i);
+state.leaves[selected]=a;
+save();render();
+}
+function leaves(){
+let a=state.leaves[selected]||[];
+let html=`<div class="card"><h2>연차 등록</h2>${dateBar()}
+<p class="muted">연차를 등록해도 기존 작업 순번은 유지됩니다.</p>`;
+state.names.forEach((n,i)=>{
+html+=`<label class="line"><span>${esc(n)}</span><input type="checkbox" style="width:24px;min-height:24px" ${a.includes(i)?"checked":""} onchange="toggleLeave(${i},this.checked)"></label>`;
+});
+return html+`<button class="primary" onclick="show('home')">작업표 확인</button></div>`;
+}
+function settings(){
+let html=`<div class="card"><h2>작업자 및 최초 순번</h2>
+<p class="muted">기준 근무일의 실제 공정 담당자를 입력하세요.</p>`;
+state.names.forEach((n,i)=>{
+html+=`<label class="line"><span>${i<6?jobs[i]:i===6?"조장":"릴리프"}</span><input id="n${i}" value="${esc(n)}"></label>`;
+});
+return html+`</div><div class="card">
+<h2>근무 설정</h2>
+<label>기준 근무일</label>
+<input class="full" type="date" id="base" value="${state.base}">
+<label>기준일 근무조</label>
+<select class="full" id="shift">
+<option ${state.shift==="주간"?"selected":""}>주간</option>
+<option ${state.shift==="야간"?"selected":""}>야간</option>
+</select>
+<label>하루 라운드 수</label>
+<input class="full" type="number" id="rounds" min="1" max="20" value="${state.rounds}">
+<label class="line">특근 시 작업 순번 변경
+<input type="checkbox" id="advance" style="width:24px;min-height:24px" ${state.advanceExtra?"checked":""}></label>
+<p class="muted">주말은 기본 휴무이며 공휴일과 특근은 달력에서 직접 등록합니다.</p>
+<button class="primary" onclick="saveSettings()">설정 저장</button>
+</div>`;
+}
+function saveSettings(){
+if(!$("base").value){alert("기준일을 선택하세요.");return}
+let r=Number($("rounds").value);
+if(!Number.isInteger(r)||r<1||r>20){alert("라운드 수를 확인하세요.");return}
+state.names=state.names.map((n,i)=>$("n"+i).value.trim()||n);
+state.base=$("base").value;
+state.shift=$("shift").value;
+state.rounds=r;
+state.advanceExtra=$("advance").checked;
+save();show("home");
+}
+function render(){
+$("app").innerHTML=tab==="home"?home():tab==="calendar"?calendar():tab==="leave"?leaves():settings();
+["home","calendar","leave","settings"].forEach(t=>{
+$(t).className=t===tab?"active":"";
+});
+}
+render();
+</script>
+</body>
+</html>
