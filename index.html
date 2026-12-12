@@ -267,5 +267,206 @@ $(t).className=t===tab?"active":"";
 }
 render();
 </script>
+  
+<style>
+body:not(.authenticated) > header,
+body:not(.authenticated) > main,
+body:not(.authenticated) > nav {
+  display:none !important;
+}
+#loginScreen {
+  min-height:100dvh;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:#15263e;
+  padding:24px;
+}
+.loginCard {
+  width:100%;
+  max-width:380px;
+  background:white;
+  border-radius:24px;
+  padding:32px;
+  text-align:center;
+}
+.loginCard h1 {
+  font-size:26px;
+  margin:16px 0 8px;
+}
+.loginCard input {
+  width:100%;
+  margin-top:12px;
+  padding:15px;
+  font-size:16px;
+}
+.loginCard button {
+  width:100%;
+  margin-top:18px;
+  background:#15263e;
+  color:white;
+  padding:15px;
+  border:0;
+}
+#loginMessage {
+  color:#dc2626;
+  font-size:13px;
+  min-height:20px;
+}
+#logoutButton {
+  float:right;
+  color:white;
+  background:transparent;
+  border:1px solid #64748b;
+  font-size:12px;
+}
+</style>
+
+<section id="loginScreen">
+  <div class="loginCard">
+    <div style="font-size:48px">🔐</div>
+    <h1>우리 조 작업표</h1>
+    <p class="muted">공정 순환 및 교대근무 관리</p>
+    <form id="loginForm">
+      <input id="loginId"
+        placeholder="아이디"
+        autocomplete="username"
+        inputmode="numeric"
+        required>
+      <input id="loginPassword"
+        type="password"
+        placeholder="비밀번호"
+        autocomplete="current-password"
+        required>
+      <button id="loginButton" type="submit" disabled>
+        인증 서비스 연결 중
+      </button>
+    </form>
+    <p id="loginMessage"></p>
+    <small>등록된 사용자만 이용할 수 있습니다.</small>
+  </div>
+</section>
+
+<script type="module">
+import { initializeApp } from
+"https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  signOut,
+  setPersistence,
+  browserSessionPersistence
+} from
+"https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDJwliab-W66vtL2RzbMgiEz9ULz-9YmSM",
+  authDomain: "work-rotation.firebaseapp.com",
+  projectId: "work-rotation",
+  storageBucket: "work-rotation.firebasestorage.app",
+  messagingSenderId: "747743915303",
+  appId: "1:747743915303:web:45ab76de81029f32e40d02"
+};
+
+const allowedUID =
+"ZV06dyltMzdGgneGMEb4ss2l1FZ2";
+
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+
+const screen = document.getElementById("loginScreen");
+const form = document.getElementById("loginForm");
+const button = document.getElementById("loginButton");
+const message = document.getElementById("loginMessage");
+const password = document.getElementById("loginPassword");
+
+const logout = document.createElement("button");
+logout.id = "logoutButton";
+logout.textContent = "로그아웃";
+document.querySelector("header").prepend(logout);
+
+function lockApp() {
+  document.body.classList.remove("authenticated");
+  screen.style.display = "flex";
+}
+
+function unlockApp() {
+  document.body.classList.add("authenticated");
+  screen.style.display = "none";
+  password.value = "";
+  message.textContent = "";
+}
+
+logout.addEventListener("click", async () => {
+  lockApp();
+  try {
+    await signOut(auth);
+  } catch(e) {
+    message.textContent = "로그아웃 오류. 다시 시도하세요.";
+  }
+});
+
+try {
+  await setPersistence(auth, browserSessionPersistence);
+
+  onAuthStateChanged(auth, async user => {
+    if(user && user.uid === allowedUID) {
+      unlockApp();
+    } else {
+      lockApp();
+      if(user) {
+        await signOut(auth);
+        message.textContent = "접근 권한이 없습니다.";
+      }
+    }
+  });
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const id = document.getElementById("loginId").value.trim();
+
+    if(id !== "2898095") {
+      message.textContent = "아이디 또는 비밀번호를 확인하세요.";
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "로그인 중...";
+    message.textContent = "";
+
+    try {
+      const result = await signInWithEmailAndPassword(
+        auth,
+        id + "@workrotation.app",
+        password.value
+      );
+
+      if(result.user.uid !== allowedUID) {
+        lockApp();
+        await signOut(auth);
+        message.textContent = "접근 권한이 없습니다.";
+      }
+    } catch(error) {
+      lockApp();
+      message.textContent =
+        "로그인 실패. 계정, 비밀번호 또는 인터넷 연결을 확인하세요.";
+    } finally {
+      password.value = "";
+      button.disabled = false;
+      button.textContent = "로그인";
+    }
+  });
+
+  button.disabled = false;
+  button.textContent = "로그인";
+
+} catch(error) {
+  lockApp();
+  message.textContent = "인증 연결 실패. 새로고침해 주세요.";
+}
+</script>
+
 </body>
 </html>
